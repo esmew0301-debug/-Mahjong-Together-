@@ -121,11 +121,15 @@ export function tileArt(f: Face) {
       + `<rect x="${x}" y="${y + THICK}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${BACK_DARK}"/>`
       + `<rect x="${x}" y="${y}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${BACK}"/>`
       + `<rect x="${x + 2}" y="${y + 1.5}" width="${TILE_W - 4}" height="3" rx="1.5" fill="${BACK_HI}" opacity=".7"/>`;
-  return shadow
+  return tileBodyArt() + `<g>${faceMarkup(f)}</g>`;
+}
+/** The same ivory tile body with nothing printed on it (the reverse of a "Flip to Learn" tile). */
+export function tileBodyArt() {
+  const x = -TILE_W / 2, y = -TILE_H / 2;
+  return `<rect x="${x + 1}" y="${y + 6}" width="${TILE_W}" height="${TILE_H}" rx="6" fill="#000" opacity=".06"/><rect x="${x + 0.5}" y="${y + 4}" width="${TILE_W}" height="${TILE_H}" rx="5.5" fill="#000" opacity=".07"/>`
     + `<rect x="${x}" y="${y + THICK}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${BACK}"/>`
     + `<rect x="${x}" y="${y + 2.4}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${IVORY_EDGE}"/>`
-    + `<rect x="${x}" y="${y}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${IVORY}" stroke="${IVORY_LINE}" stroke-width=".8"/>`
-    + `<g>${faceMarkup(f)}</g>`;
+    + `<rect x="${x}" y="${y}" width="${TILE_W}" height="${TILE_H}" rx="5" fill="${IVORY}" stroke="${IVORY_LINE}" stroke-width=".8"/>`;
 }
 
 /** A face-down tile lying in a wall, seen from above (horizontal wall: 10 wide along the wall, 14 deep). */

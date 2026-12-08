@@ -17,6 +17,12 @@ export const suitOf = (t: number): Suit => SUITS[Math.floor(t / 36)];
 export const numOf = (t: number) => Math.floor((t % 36) / 4) + 1;
 export const keyOf = (t: number) => `${suitOf(t)}${numOf(t)}`; // e.g. "b5"
 export const tileName = (t: number) => `${SUIT_NAME[suitOf(t)]} ${numOf(t)}`;
+const NUM_WORD = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+/** Beginner name for "Flip to Learn": One Character, Two Characters, Three Bamboo, One Dot, Five Dots. */
+export const tileEnglish = (t: number) => {
+  const n = numOf(t), s = suitOf(t);
+  return { num: NUM_WORD[n], suit: s === "b" ? "Bamboo" : s === "c" ? (n === 1 ? "Character" : "Characters") : n === 1 ? "Dot" : "Dots" };
+};
 export const keyName = (k: string) => `${SUIT_NAME[k[0] as Suit]} ${k.slice(1)}`;
 export const sortTiles = (ts: number[]) => [...ts].sort((a, b) => a - b);
 export const allTiles = () => Array.from({ length: 108 }, (_, i) => i);
