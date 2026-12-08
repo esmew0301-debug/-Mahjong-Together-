@@ -26,6 +26,8 @@ const DICT: [Topic, string[]][] = [
   ["discard", ["discard", "throw", "threw", "toss", "get rid", "play this", "played", "why did", "why would", "give up", "打", "出牌"]],
   ["tile", ["what tile", "which tile is", "what is this tile", "bamboo", "dots", "circle", "characters", "character", "wan", "tiao", "tong", "symbol", "number", "什么牌", "条", "筒", "万"]],
 ];
+/** Generic question phrasing ("why did…"): weak evidence, so a named concept ("why did Frank pung?") wins. */
+const WEAK = new Set(["why did", "why would", "play this", "played", "give up"]);
 const PRIOR: Partial<Record<QRef["type"], Topic>> = { discard: "discard", pung: "pung", kong: "kong", hu: "hu", dingque: "dingque", exchange: "exchange", draw: "turn", deal: "turn", end: "scoring" };
 
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9一-鿿!' -]+/g, " ").replace(/\s+/g, " ")} `;
@@ -34,20 +36,27 @@ function hits(text: string, word: string) {
   return text.includes(` ${word} `) || text.includes(` ${word}s `) || text.includes(` ${word}ed `) || text.includes(` ${word}ing `);
 }
 
+type Ctx = Pick<QRef, "type" | "tile"> & { missingSuit?: boolean } | null;
 /** Score every topic; the best keyword topic wins, the move's event type breaks ties and is the default. */
-export function classify(text: string, ref?: Pick<QRef, "type" | "tile"> & { missingSuit?: boolean } | null): Topic {
+export function classify(text: string, ref?: Ctx): Topic { return classifyDetail(text, ref).topic; }
+/** `sure` = the question itself names the topic (a real keyword); otherwise the topic is only inferred from the move. */
+export function classifyDetail(text: string, ref?: Ctx): { topic: Topic; sure: boolean } {
   const t = norm(text);
   const prior = ref ? (ref.type === "discard" && ref.missingSuit ? "dingque" : PRIOR[ref.type]) : undefined;
   let best: Topic | null = null, bestScore = 0;
   for (const [topic, words] of DICT) {
     let sc = 0;
-    for (const w of words) if (hits(t, w)) sc += w.includes(" ") ? 2 : 1;
+    for (const w of words) if (hits(t, w)) sc += WEAK.has(w) ? 0.5 : w.includes(" ") ? 2 : 1;
     if (topic === prior && sc > 0) sc += 0.5;
     // "Bamboo 3" in a discard question names the tile, it isn't a tile-identification question
     if (topic === "tile" && ref?.type === "discard" && !/what (tile|is)|which tile is|什么牌/.test(t)) sc = Math.min(sc, 0.25);
     if (sc > bestScore) { best = topic; bestScore = sc; }
   }
-  // a generic "why this discard?" about a MISSING-SUIT discard is a Ding Que question (that's the rule at work)
-  if (prior === "dingque" && (best === "discard" || !best || bestScore < 1)) return "dingque";
-  return best && bestScore >= 1 ? best : prior || "general";
+  const r = (topic: Topic) => ({ topic, sure: bestScore >= 1 });
+  // a "why this discard?" about a MISSING-SUIT discard is a Ding Que question (that's the rule at work) — but only
+  // when the question really is about the discard; a question with no evidence at all is never forced into Ding Que
+  const missingSuitDiscard = ref?.type === "discard" && !!ref.missingSuit;
+  if (missingSuitDiscard) return r(best === "discard" ? "dingque" : best && bestScore >= 1 ? best : "discard");
+  if (prior === "dingque" && (best === "discard" || bestScore < 1)) return r("dingque"); // the Ding Que move itself
+  return r(best && bestScore >= 1 ? best : prior || "general");
 }

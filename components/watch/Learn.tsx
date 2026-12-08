@@ -5,10 +5,10 @@ import { ArrowLeft, Check, Clock, Home, Send, Sparkles, Users, X } from "lucide-
 import { useRouter } from "next/navigation";
 import { api, rememberRoom } from "@/lib/client";
 import type { Discussion, Group, Groups, Question, SpecPlayer, Topic, Viewer } from "@/lib/watch/types";
-import { TOPIC_LABEL, TOPIC_SHORT } from "@/lib/watch/topics";
-import { interestProfiles, joinWords } from "@/lib/watch/groups";
+import { TOPIC_LABEL, TOPIC_SHORT, classifyDetail } from "@/lib/watch/topics";
+import { interestProfiles, joinWords, topicsOf } from "@/lib/watch/groups";
 import { TOPIC_EXPLAIN, groupName } from "@/lib/watch/basics";
-import { explainMoment, meaningfulQuestion, momentTiles } from "@/lib/watch/moments";
+import { explainMoment, momentTiles } from "@/lib/watch/moments";
 import { tileName } from "@/lib/mj/rules";
 import { T } from "@/lib/watch/scenarios";
 import { Btn, cx } from "@/components/ui";
@@ -42,29 +42,62 @@ function TopicTiles({ t }: { t: Topic }) {
   return <span className="flex gap-[3px]" aria-hidden>{TOPIC_TILES[t].map((k, i) => { const c = (seen[k] = (seen[k] ?? -1) + 1); return <span key={i} className={cx("w-[30px]", t === "dingque" && i === 1 && "intro-fade")}><WTile id={T(k, c)} w="30px" /></span>; })}</span>;
 }
 
-/** Why you were matched: the group's real shared topic, your own honest participation, and one short rule. */
-function SharedTopic({ g, disc, me }: { g: Group; disc: Discussion; me: string }) {
-  const t = g.topics[0];
-  const members = new Set(g.members);
+/** Does the question itself name its topic? (Vague ones like "What is that?" only get a topic inferred from the move.) */
+const sureOf = (q: Question) => {
+  const d = classifyDetail(q.text, q.ref ? { ...q.ref, missingSuit: q.ref.rule === "missing-suit" } : null);
+  return d.sure && d.topic === q.topic && q.topic !== "general";
+};
+
+/**
+ * What you asked about — EVERY distinct topic of your real questions (asked, +1'd or replied), each with its own
+ * questions and its own short rule; questions that couldn't be classified are shown as asked, with no rule forced on
+ * them. In a learning group, the topics you share with it come first and the headline names all of them.
+ */
+function SharedTopic({ g, disc, me }: { g: Group | null; disc: Discussion; me: string }) {
+  const grp = g && g.kind === "topic" ? g : null;
+  const members = new Set(grp?.members || []);
   const involved = (q: Question) => [...q.same, ...q.replies.map((r) => r.author)].some((m) => members.has(m));
-  const qs = disc.questions.filter((q) => g.topics.includes(q.topic) && involved(q)).sort((a, b) => b.same.length - a.same.length || a.ts - b.ts);
   const role = (q: Question) => (q.author === me ? "You asked this" : q.same.includes(me) ? "You agreed (+1)" : q.replies.some((r) => r.author === me) ? "You replied" : "Asked in your group");
-  const others = g.members.length - 1;
-  if (!t) return null;
+  const mineQ = (q: Question) => q.same.includes(me) || q.replies.some((r) => r.author === me);
+  const mine = topicsOf(disc, me);
+  // vague questions keep their own words under "Other questions": no inferred topic is presented as certain
+  const vague = mine.flatMap((x) => x.questions).filter((q) => !sureOf(q)).sort((a, b) => a.ts - b.ts);
+  const topical = [
+    ...(grp?.topics || []).map((t) => ({ t, shared: true, qs: disc.questions.filter((q) => q.topic === t && involved(q) && sureOf(q)).sort((a, b) => Number(mineQ(b)) - Number(mineQ(a)) || b.same.length - a.same.length || a.ts - b.ts) })),
+    ...mine.filter((x) => !grp?.topics.includes(x.topic)).map((x) => ({ t: x.topic, shared: false, qs: x.questions.filter(sureOf) })),
+  ].filter((x) => x.qs.length && x.t !== "general");
+  const items = [...topical, ...(vague.length ? [{ t: "general" as Topic, shared: false, qs: vague }] : [])];
+  const sharedT = topical.filter((x) => x.shared).map((x) => x.t);
+  if (!items.length) return null;
+  const others = (grp?.members.length || 1) - 1;
+  const named = items.filter((x) => x.t !== "general").map((x) => x.t);
   return (
-    <section className="rounded-[22px] border border-green bg-card p-6 flex flex-col gap-3 mt-pop" aria-label="Your shared question" data-shared-topic>
-      <h2 className="t-page text-green-text">You Had Similar Questions About {TOPIC_LABEL[t]}</h2>
-      <p className="t-body">You and {others === 1 ? "one other viewer" : `${NUM[others] || others} other viewers`} were curious about {ABOUT[t]}.</p>
-      {qs.slice(0, 2).map((q) => (
-        <div key={q.id} className="rounded-[14px] border border-line bg-page px-3 py-2 flex flex-col gap-1.5">
-          <p className="t-body">“{q.text}”</p>
-          <div className="flex items-center gap-2 flex-wrap">{q.ref && <RefChip r={q.ref} compact />}<span className="t-sub text-muted">{role(q)}</span></div>
+    <section className="rounded-[22px] border border-green bg-card p-6 flex flex-col gap-3 mt-pop" aria-label="Your questions" data-shared-topic>
+      {grp && sharedT.length ? (<>
+        <h2 className="t-page text-green-text">You Had Similar Questions About {joinWords(sharedT.map((t) => TOPIC_LABEL[t]))}</h2>
+        <p className="t-body">You and {others === 1 ? "one other viewer" : `${NUM[others] || others} other viewers`} were curious about {joinWords(sharedT.map((t) => ABOUT[t]))}.</p>
+      </>) : (<>
+        <h2 className="t-page text-green-text">Your Questions From This Game</h2>
+        <p className="t-body">{named.length ? `You were curious about ${joinWords(named.map((t) => ABOUT[t]))}.` : "Here's what you asked."}</p>
+      </>)}
+      {items.map(({ t, shared, qs }) => (
+        <div key={t} className="flex flex-col gap-2" data-my-topic={t}>
+          {items.length > 1 && <p className="t-section">{t === "general" ? "Other questions" : TOPIC_LABEL[t]}{shared && grp ? <span className="t-sub text-green-text font-medium"> · shared with your group</span> : null}</p>}
+          {qs.slice(0, 2).map((q) => (
+            <div key={q.id} className="rounded-[14px] border border-line bg-page px-3 py-2 flex flex-col gap-1.5" data-my-question={q.id}>
+              <p className="t-body">“{q.text}”</p>
+              <div className="flex items-center gap-2 flex-wrap">{q.ref && <RefChip r={q.ref} compact />}<span className="t-sub text-muted">{role(q)}</span></div>
+            </div>
+          ))}
+          {qs.length > 2 && <p className="t-sub text-muted">+{qs.length - 2} more {qs.length - 2 === 1 ? "question" : "questions"} about this</p>}
+          {t !== "general" && (
+            <div className="rounded-[14px] bg-sage px-4 py-3 flex items-center gap-4" data-topic-explain={t}>
+              <div className="flex-1"><p className="t-section">{TOPIC_EXPLAIN[t].title}</p><p className="t-sub mt-0.5">{TOPIC_EXPLAIN[t].text}</p></div>
+              <TopicTiles t={t} />
+            </div>
+          )}
         </div>
       ))}
-      <div className="rounded-[14px] bg-sage px-4 py-3 flex items-center gap-4">
-        <div className="flex-1"><p className="t-section">{TOPIC_EXPLAIN[t].title}</p><p className="t-sub mt-0.5">{TOPIC_EXPLAIN[t].text}</p></div>
-        <TopicTiles t={t} />
-      </div>
     </section>
   );
 }
@@ -82,7 +115,7 @@ export function Summary({ disc, groups, people, me, act, openPractice, backToTab
   // topics shared by at least two people, with those people (from public questions and +1s only)
   const shared = useMemo(() => {
     const by: Partial<Record<Topic, Set<string>>> = {};
-    for (const q of disc.questions) for (const s of q.same) (by[q.topic] ||= new Set()).add(s);
+    for (const q of disc.questions) if (sureOf(q)) for (const s of q.same) (by[q.topic] ||= new Set()).add(s);
     return (Object.entries(by) as [Topic, Set<string>][]).filter(([, s]) => s.size >= 2).map(([t, s]) => ({ t, ids: [...s] })).sort((a, b) => b.ids.length - a.ids.length).slice(0, 4);
   }, [disc]);
   const mine = interestProfiles(disc)[me] || [];
@@ -102,7 +135,7 @@ export function Summary({ disc, groups, people, me, act, openPractice, backToTab
         </div>
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-6 items-start">
           <div className="flex flex-col gap-6 min-w-0">
-          {g && g.kind === "topic" && <SharedTopic g={g} disc={disc} me={me} />}
+          <SharedTopic g={g} disc={disc} me={me} />
           <section className="rounded-[22px] border border-line bg-card p-6 flex flex-col gap-4" aria-label="People who asked similar questions" data-similar-people>
             <h2 className="t-page">People who asked similar questions</h2>
             {shared.length ? shared.map(({ t, ids }) => (
@@ -370,7 +403,7 @@ export function PracticeRoom({ group, practice, people, me, act, onBack, cls, ga
         </div>
         <div>
           <p className="text-[20px] leading-[28px] font-semibold" data-moment-question>{ex.title}</p>
-          <p className="t-sub text-muted mt-0.5">{meaningfulQuestion(m.question) ? `A viewer asked: “${m.question}” · ` : ""}Move {m.seq}{ex.label ? ` · ${ex.label}` : ""}{tiles.length ? " · circled in red" : ""}</p>
+          <p className="t-sub text-muted mt-0.5">{m.question.trim() ? `A viewer asked: “${m.question}” · ` : ""}Move {m.seq}{ex.label ? ` · ${ex.label}` : ""}{tiles.length ? " · circled in red" : ""}</p>
         </div>
         <div className="relative flex-1 min-h-[360px]" data-moment-table>
           <SpecTable snap={m.snap} players={tablePlayers} persp={persp} highlight={tiles.length ? { tiles, actor: m.ref.actor } : null} paused red scores={{}} statusText={`Recorded move ${m.seq}`} unit="clamp(16px, min(1.6vw, 2.55vh), 30px)" />

@@ -142,6 +142,9 @@ textarea, input { font-size: 16px; }
 }
 :root.dark .spec-table { --felt: #174a30; --felt-edge: #0f3622; }
 .spec-dim { filter: brightness(0.72) saturate(0.8); transition: filter 200ms ease; }
+/* Focused Player View: the three seats you're not following stay readable but step back (full again on hover/focus) */
+.spec-secondary { opacity: 0.78; transition: opacity 200ms ease; }
+.spec-secondary:hover, .spec-secondary:focus-within { opacity: 1; }
 .spec-hl { position: relative; z-index: 2; filter: none !important; }
 .spec-hl::after { content: ""; position: absolute; inset: -4px; border-radius: 8px; border: 3px solid #ffd166; box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.35), 0 0 18px rgba(255, 209, 102, 0.6); pointer-events: none; }
 @keyframes spec-in { from { opacity: 0; transform: translateY(-6px) scale(0.92); } to { opacity: 1; transform: none; } }

@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleHelp, Flag, History, Lightbulb, MessageCircle, Moon, MoreHorizontal, Smile, Sun, X } from "lucide-react";
+import { CircleHelp, Flag, History, Lightbulb, MessageCircle, Moon, MoreHorizontal, RefreshCw, Smile, Sun, X } from "lucide-react";
 import type { PublicPlayer, PublicRoom, SocialItem } from "@/lib/types";
 import { Btn, Sheet, cx } from "@/components/ui";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import { tileArt } from "@/lib/tutorial/sichuan-art";
-import { type Meld, type Suit, SUITS, SUIT_NAME, concealedKongKeys, keyName, legalDiscards, numOf, suggestDiscard, suitOf, tileName, winInfo } from "@/lib/mj/rules";
+import { tileArt, tileBodyArt } from "@/lib/tutorial/sichuan-art";
+import { type Meld, type Suit, SUITS, SUIT_NAME, concealedKongKeys, keyName, legalDiscards, numOf, suggestDiscard, suitOf, tileEnglish, tileName, winInfo } from "@/lib/mj/rules";
 import { EMOJI_FONT, emojiFor } from "./avatar";
 import { Danmaku } from "./Danmaku";
 import { Confetti, type ConfettiRef } from "@/components/ui/confetti";
@@ -27,17 +27,69 @@ const SHORT: Record<Suit, string> = { c: "Char", b: "Bam", d: "Dots" }; // compa
 const RECENT = { side: 6, row: 7 }; // discards shown per pile on mobile (full history in "All discards")
 
 /** One Mahjong tile. `fluid` = fills its wrapper's width (responsive sizes are set on the wrapper). */
-function Tile({ id, size = 40, fluid, back, selected, hint, dim, onClick, label }: { id?: number; size?: number; fluid?: boolean; back?: boolean; selected?: boolean; hint?: boolean; dim?: boolean; onClick?: () => void; label?: string }) {
+function Tile({ id, size = 40, fluid, back, selected, hint, dim, onClick, label, bare }: { id?: number; size?: number; fluid?: boolean; back?: boolean; selected?: boolean; hint?: boolean; dim?: boolean; onClick?: () => void; label?: string; bare?: boolean /* lift + rings drawn by the wrapper (HandTile) */ }) {
   const face = back || id === undefined ? "back" : { s: suitOf(id), n: numOf(id) };
   const svg = <svg viewBox="-17 -22 34 50" style={fluid ? { width: "100%", height: "auto", display: "block" } : { width: size, height: size * 1.47 }} aria-hidden><g dangerouslySetInnerHTML={{ __html: tileArt(face as never) }} /></svg>;
   if (!onClick) return <span className={cx(fluid ? "block" : "inline-block", dim && "opacity-45")} title={label}>{svg}</span>;
   return (
     <button type="button" onClick={onClick} aria-label={label} aria-pressed={selected}
-      className={cx("relative block w-full rounded-[8px] transition-transform duration-150 ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-2 motion-reduce:transition-none", selected ? "-translate-y-2.5" : "lg:hover:-translate-y-1", dim && "opacity-55")}>
+      className={cx("relative block w-full rounded-[8px] focus-visible:outline-2", !bare && "transition-transform duration-150 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none", !bare && (selected ? "-translate-y-2.5" : "lg:hover:-translate-y-1"), dim && "opacity-55")}>
       {svg}
+      {bare ? null : selected && <span className="absolute inset-[-3px] rounded-[9px] ring-[3px] ring-green-strong pointer-events-none" aria-hidden />}
+      {!bare && hint && !selected && <span className="absolute inset-[-4px] rounded-[10px] border-2 border-dashed border-green pointer-events-none ring-green" aria-hidden />}
+    </button>
+  );
+}
+
+/**
+ * "Flip to Learn" — one tile of YOUR hand. The tile itself keeps its gameplay click (select / exchange); the small
+ * corner button turns it over to show its English name, and the name side turns it back. Never selects, discards or
+ * exchanges anything; the flip is local to this browser only (never sent to the server, never in room data).
+ * Same box as before: the reverse is drawn inside the tile's own size, so nothing in the hand moves.
+ */
+function HandTile({ id, selected, hint, dim, onClick, flipped, onFlip, reduce }: { id: number; selected: boolean; hint: boolean; dim: boolean; onClick?: () => void; flipped: boolean; onFlip: () => void; reduce: boolean }) {
+  const name = tileEnglish(id);
+  const side: React.CSSProperties = { backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden" };
+  const badge = useRef<HTMLButtonElement>(null), backBtn = useRef<HTMLButtonElement>(null);
+  const first = useRef(true);
+  // keyboard focus follows the flip: corner button ⇄ name side (the corner button is hidden while flipped)
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const a = document.activeElement;
+    if (flipped && a === badge.current) backBtn.current?.focus({ preventScroll: true });
+    else if (!flipped && a === backBtn.current) badge.current?.focus({ preventScroll: true });
+  }, [flipped]);
+  // words sized to fit the printed area on one line (Inter 600 em widths); long suits may break only at a hyphen
+  const fit = (em: number, min: number, max: number) => `clamp(${min}px, ${(90 / em).toFixed(1)}cqw, ${max}px)`;
+  const SUIT_EM: Record<string, number> = { Bamboo: 3.98, Dot: 1.7, Dots: 2.23, Character: 2.75, Characters: 3.04 }; // Character(s) → widest of "Char-" / "acters"
+  const suitText = name.suit === "Bamboo" ? "Bam\u00ADboo" : name.suit.replace("Character", "Char\u00ADacter");
+  return (
+    <div className={cx("relative group/ht transition-transform duration-150 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none", selected ? "-translate-y-2.5" : onClick && !flipped && "lg:hover:-translate-y-1")}
+      data-hand-tile={id} data-flipped={flipped ? "" : undefined}>
+      <div style={{ perspective: 520 }}>
+        <div className="relative" style={{ transformStyle: "preserve-3d", transition: reduce ? "none" : "transform 440ms cubic-bezier(0.22, 0.75, 0.25, 1)", transform: flipped ? "rotateY(180deg)" : "rotateY(0deg)" }}>
+          <div style={side} className={cx(flipped && "pointer-events-none")} inert={flipped}>
+            <Tile id={id} fluid bare label={tileName(id)} selected={selected} dim={dim} onClick={onClick} />
+          </div>
+          <button ref={backBtn} type="button" onClick={onFlip} inert={!flipped} aria-label={`${name.num} ${name.suit}. Flip back`} title="Flip back" data-tile-name
+            className={cx("absolute inset-0 block rounded-[8px] focus-visible:outline-2", !flipped && "pointer-events-none")} style={{ ...side, transform: "rotateY(180deg)" }}>
+            <svg viewBox="-17 -22 34 50" style={{ width: "100%", height: "auto", display: "block" }} aria-hidden><g dangerouslySetInnerHTML={{ __html: tileBodyArt() }} /></svg>
+            {/* the printed area of the tile face (30×40 of the 34×50 view box) */}
+            <span className="absolute left-[5.9%] top-[4%] w-[88.2%] h-[80%] flex flex-col items-center justify-center text-center font-semibold leading-[1.05] [container-type:inline-size]" aria-hidden>
+              <span className="block whitespace-nowrap text-[#1C1C1E]" style={{ fontSize: fit(3.0, 9.5, 15) }}>{name.num}</span>
+              <span className="block mt-[2px] text-[#357528]" style={{ fontSize: fit(SUIT_EM[name.suit], 9, 13), hyphens: "manual" }}>{suitText}</span>
+            </span>
+          </button>
+        </div>
+      </div>
       {selected && <span className="absolute inset-[-3px] rounded-[9px] ring-[3px] ring-green-strong pointer-events-none" aria-hidden />}
       {hint && !selected && <span className="absolute inset-[-4px] rounded-[10px] border-2 border-dashed border-green pointer-events-none ring-green" aria-hidden />}
-    </button>
+      <button ref={badge} type="button" onClick={onFlip} inert={flipped} aria-pressed={flipped} aria-label={`Flip to learn: ${tileName(id)}`} title="Flip to learn this tile's name" data-flip-btn
+        className={cx("absolute right-[3px] bottom-[4px] z-10 h-[18px] w-[18px] rounded-full flex items-center justify-center border border-[#DDD5C1] bg-white/95 text-[#357528] shadow-sm transition-opacity duration-200",
+          flipped ? "opacity-0 pointer-events-none" : "[@media(hover:hover)]:opacity-60 group-hover/ht:opacity-100 focus-visible:opacity-100")}>
+        <RefreshCw size={10} strokeWidth={2.6} aria-hidden />
+      </button>
+    </div>
   );
 }
 const Mini = ({ id, cls }: { id: number; cls: string }) => <span className={cx("shrink-0", cls)}><Tile id={id} fluid label={tileName(id)} /></span>;
@@ -142,6 +194,10 @@ export function MjTable({ r, me, act, busy, error, openCoach, onEnd, overlays }:
   const canHu = myTurn && winInfo(hand, myMelds, dq).ok;
   const kongKeys = myTurn ? concealedKongKeys(hand, dq) : [];
   useEffect(() => { setSel([]); setWhy(false); }, [m.phase, m.turn, hand.length]);
+  // Flip to Learn: private to this browser (never sent anywhere); a new hand starts face up
+  const [flips, setFlips] = useState<Set<number>>(() => new Set());
+  const flip = (t: number) => setFlips((cur) => { const n = new Set(cur); if (n.has(t)) n.delete(t); else n.add(t); return n; });
+  useEffect(() => { setFlips(new Set()); }, [m.hand]);
   const win = useMemo(() => (myTurn ? winInfo(hand, myMelds, dq) : null), [myTurn, hand, myMelds, dq]);
   // a small celebration whenever a player wins (the hand continues for the others)
   const winCount = useRef(m.winners.length);
@@ -369,9 +425,9 @@ export function MjTable({ r, me, act, busy, error, openCoach, onEnd, overlays }:
                   const selectable = (m.phase === "exchange" && !m.myExchange) || myTurn;
                   return (
                     <div key={t} className="sm:w-[44px] lg:w-[38px] xl:w-[48px]">
-                      <Tile id={t} fluid label={tileName(t)} selected={sel.includes(t) || (m.phase === "exchange" && !!m.myExchange && m.myExchange.includes(t))}
+                      <HandTile id={t} selected={sel.includes(t) || (m.phase === "exchange" && !!m.myExchange && m.myExchange.includes(t))}
                         hint={coach && !!suggestion && suggestion.tile === t} dim={myTurn && !legal.includes(t) && !isDq}
-                        onClick={selectable ? () => tap(t) : undefined} />
+                        onClick={selectable ? () => tap(t) : undefined} flipped={flips.has(t)} onFlip={() => flip(t)} reduce={!!reduce} />
                     </div>
                   );
                 })}

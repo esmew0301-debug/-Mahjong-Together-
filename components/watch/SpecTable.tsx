@@ -26,7 +26,7 @@ export interface Highlight { tiles: number[]; actor?: string }
 type Pos = "bottom" | "right" | "top" | "left";
 const T = "var(--t)";
 
-function Plate({ p, snap, pos, dim, scores }: { p: SpecPlayer; snap: TableModel; pos: Pos; dim: boolean; scores: Record<string, number> }) {
+function Plate({ p, snap, pos, dim, scores, watching }: { p: SpecPlayer; snap: TableModel; pos: Pos; dim: boolean; scores: Record<string, number>; watching?: boolean }) {
   const turn = snap.turn === p.id && (snap.phase === "play");
   const dq = snap.dq[p.id] as Suit | undefined;
   const won = snap.winners.find((w) => w.pid === p.id);
@@ -39,7 +39,10 @@ function Plate({ p, snap, pos, dim, scores }: { p: SpecPlayer; snap: TableModel;
         <span style={{ ...EMOJI_FONT, fontSize: pos === "bottom" ? 22 : 19, lineHeight: 1 }}>{emojiFor(p)}</span>
       </span>
       <div className={cx("min-w-0 flex flex-col", side ? "items-center" : "items-start")}>
-        <span className={cx("font-semibold leading-[20px] truncate max-w-full", pos === "bottom" ? "text-[16px]" : "text-[15px]")}>{p.name}</span>
+        <span className="inline-flex items-center gap-1.5 max-w-full">
+          {watching && <span className="shrink-0 rounded-full bg-[#ffd166] text-[#1C1C1E] px-2 text-[13px] leading-[20px] font-semibold" data-watching-badge>Watching</span>}
+          <span className={cx("font-semibold leading-[20px] truncate", pos === "bottom" ? "text-[16px]" : "text-[15px]")}>{p.name}</span>
+        </span>
         <span className={cx("flex flex-wrap gap-x-1.5 items-center text-[14px] leading-[20px]", side && "justify-center")}>
           {[
             turn && <span key="t" className="font-semibold text-[#ffd166]">Their turn</span>,
@@ -73,9 +76,12 @@ function Melds({ melds, w, dim, hl, onTile, names, red }: { melds: Meld[]; w: st
  * relative seats (next turn = right). Changing perspective only moves seats (position-only layout animation), so
  * tile faces and labels stay upright and readable. All four hands are shown face up (authorized teaching mode).
  */
-export function SpecTable({ snap, players, persp, highlight, paused, newestTile, onDiscard, scores, red, statusText, unit }: {
+export function SpecTable({ snap, players, persp, highlight, paused, newestTile, onDiscard, scores, red, statusText, unit, focus, onPick }: {
   snap: TableModel; players: SpecPlayer[]; persp: string; highlight: Highlight | null; paused: boolean; newestTile?: number;
   onDiscard?: (tile: number) => void; scores: Record<string, number>; red?: boolean; statusText?: string; unit?: string;
+  /** Focused Player View (live spectating): the followed player's hand is primary, the other three secondary; a
+   *  click on a name plate follows that player. Purely a local viewing preference: no game action exists here. */
+  focus?: boolean; onPick?: (pid: string) => void;
 }) {
   const reduce = useReducedMotion();
   const order = snap.order;
@@ -110,15 +116,26 @@ export function SpecTable({ snap, players, persp, highlight, paused, newestTile,
         const w = pos === "bottom" ? `calc(${T} * 1.62)` : pos === "top" ? T : `calc(${T} * 0.98)`;
         const mw = pos === "bottom" ? `calc(${T} * 0.95)` : `calc(${T} * 0.78)`;
         const side = pos === "left" || pos === "right";
+        const main = pos === "bottom";
+        const plate = <Plate p={p} snap={snap} pos={pos} dim={dim} scores={scores} watching={focus && main} />;
+        const pick = focus && onPick && !main
+          ? <button type="button" onClick={() => onPick(pid)} aria-label={`Follow ${p.name}`} title={`Follow ${p.name}`} data-follow={pid}
+              className="rounded-[12px] px-2 py-1 -mx-2 -my-1 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white transition-colors">{plate}</button>
+          : plate;
+        const cards = (<>
+          <div className={cx(side ? "grid grid-cols-3 gap-[2px]" : "flex flex-wrap justify-center gap-[2px]")} aria-label={`${p.name}'s hand: ${hand.map(tileName).join(", ")}`}>
+            {hand.map((t) => <WTile key={t} id={t} w={w} dim={dim} hl={hl.has(t)} red={red} ring={ex.has(t)} label={tileName(t)} />)}
+          </div>
+          <Melds melds={snap.melds[pid] || []} w={mw} dim={dim} hl={hl} names={names} onTile={onDiscard} red={red} />
+        </>);
         return (
-          <motion.section key={pid} layout={layout} transition={transition} aria-label={`${p.name}'s seat (${pos === "bottom" ? "bottom, selected perspective" : pos})`}
-            className={cx(place[pos], "min-w-0 min-h-0 flex", side ? "flex-col items-center justify-center gap-2" : "flex-col items-center gap-1.5")} data-seat={pos} data-pid={pid}>
-            {pos !== "bottom" && <Plate p={p} snap={snap} pos={pos} dim={dim} scores={scores} />}
-            <div className={cx(side ? "grid grid-cols-3 gap-[2px]" : "flex flex-wrap justify-center gap-[2px]")} aria-label={`${p.name}'s hand: ${hand.map(tileName).join(", ")}`}>
-              {hand.map((t) => <WTile key={t} id={t} w={w} dim={dim} hl={hl.has(t)} red={red} ring={ex.has(t)} label={tileName(t)} />)}
-            </div>
-            <Melds melds={snap.melds[pid] || []} w={mw} dim={dim} hl={hl} names={names} onTile={onDiscard} red={red} />
-            {pos === "bottom" && <Plate p={p} snap={snap} pos={pos} dim={dim} scores={scores} />}
+          <motion.section key={pid} layout={layout} transition={transition} aria-label={`${p.name}'s seat (${main ? (focus ? "bottom, the player you're watching" : "bottom, selected perspective") : pos})`}
+            className={cx(place[pos], "min-w-0 min-h-0 flex", side ? "flex-col items-center justify-center gap-2" : "flex-col items-center gap-1.5", focus && !main && "spec-secondary")} data-seat={pos} data-pid={pid}>
+            {!main && pick}
+            {focus && main
+              ? <div className="flex flex-col items-center gap-1.5 rounded-[16px] px-2.5 py-1.5 bg-white/[0.07] ring-1 ring-[#ffd166]/45" data-focus-hand>{cards}</div>
+              : cards}
+            {main && pick}
           </motion.section>
         );
       })}
