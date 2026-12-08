@@ -69,7 +69,16 @@ export function WatchApp({ cls }: { cls: string }) {
   const players = view?.players || [];
   const names = useMemo(() => Object.fromEntries(players.map((p) => [p.id, p.name])), [players]);
   const order = live?.order || [...players].sort((a, b) => a.seat - b.seat).map((p) => p.id);
-  useEffect(() => { if (order.length && (!persp || !order.includes(persp))) setPersp(order[0]); }, [order.join(","), persp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Followed player: the viewer's own local choice, kept for this table for the session (never sent anywhere); the
+  // default is the first seat in turn order, and it never changes by itself while that player is at the table.
+  const perspKey = `mt.watch.follow.${data?.game || ""}`;
+  useEffect(() => {
+    if (!order.length || (persp && order.includes(persp))) return;
+    let saved: string | null = null;
+    try { saved = sessionStorage.getItem(perspKey); } catch {}
+    setPersp(saved && order.includes(saved) ? saved : order[0]);
+  }, [order.join(","), persp, perspKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const follow = useCallback((pid: string) => { setPersp(pid); try { sessionStorage.setItem(perspKey, pid); } catch {} }, [perspKey]);
 
   const moves = useMemo(() => feed.filter((e) => e.type !== "draw"), [feed]);
   const newest = [...feed].reverse().find((e) => e.type === "discard");
@@ -182,15 +191,21 @@ export function WatchApp({ cls }: { cls: string }) {
 
   const tableColumn = (
     <div className="min-h-0 min-w-0 flex flex-col gap-3">
-      {/* perspective selector */}
+      {/* followed player (Focused Player View) + perspective selector */}
+      {persp && players.length > 0 && (
+        <p className="t-sub text-muted -mb-1 truncate" aria-live="polite" data-watching-label>
+          <b className="text-ink font-semibold">Watching: {players.find((x) => x.id === persp)?.name || "Player"}</b>
+          <span> · You&apos;re following this player&apos;s decisions. You can still see all four hands in Learning View.</span>
+        </p>
+      )}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="t-sub text-muted shrink-0">Perspective</span>
+        <span className="t-sub text-muted shrink-0">Follow a player</span>
         <div className="flex gap-1.5 min-w-0 flex-wrap" role="radiogroup" aria-label="Choose a player perspective">
           {order.map((pid) => {
             const p = players.find((x) => x.id === pid);
             const on = persp === pid;
             return (
-              <button key={pid} role="radio" aria-checked={on} onClick={() => setPersp(pid)} aria-label={`Watch from ${p?.name || "player"}'s seat`}
+              <button key={pid} role="radio" aria-checked={on} onClick={() => follow(pid)} aria-label={`Watch from ${p?.name || "player"}'s seat`}
                 className={cx("min-h-11 pl-1.5 pr-3 rounded-full border inline-flex items-center gap-1.5 t-sub font-medium transition-colors",
                   on ? "bg-green-strong border-green-strong text-white" : "bg-card border-line hover:bg-hover")}>
                 <span className="h-8 w-8 rounded-full bg-white/90 inline-flex items-center justify-center" aria-hidden><span style={{ ...EMOJI_FONT, fontSize: 18, lineHeight: 1 }}>{p ? emojiFor(p) : "🙂"}</span></span>
@@ -207,7 +222,7 @@ export function WatchApp({ cls }: { cls: string }) {
       {/* the square table */}
       <div ref={tableBox} className="relative flex-1 min-h-0" data-table-box>
         {shown ? (
-          <SpecTable snap={shown} players={players} persp={persp || order[0]} highlight={highlight} paused={!!paused} newestTile={newest?.tile} onDiscard={onTile} scores={scores} />
+          <SpecTable snap={shown} players={players} persp={persp || order[0]} highlight={highlight} paused={!!paused} newestTile={newest?.tile} onDiscard={onTile} scores={scores} focus onPick={follow} />
         ) : (
           <div className="spec-table h-full rounded-[28px] flex items-center justify-center">
             <div className="text-center text-white px-6">
