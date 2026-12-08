@@ -405,8 +405,19 @@ async function selectMoments(sessionId: string, g: Group): Promise<PracticeMomen
     .sort((x, y) => Number(!g.topics.includes(x.topic)) - Number(!g.topics.includes(y.topic)) || y.same.length - x.same.length || x.ts - y.ts);
   const order: Question[] = [];
   const pool = [...cands];
+  const dupMove = (q: Question) => order.some((o) => o.ref!.seq === q.ref!.seq && o.ref!.game === q.ref!.game);
+  // a topic not yet covered first, so one frequent topic doesn't crowd out a member's other questions — but only
+  // within the same relevance tier: diversity never lets an off-topic question displace one about the group's topics
+  const inGroup = (q: Question) => g.topics.includes(q.topic);
+  const pick = (m: string) => {
+    const ok = (q: Question) => contributor(q) === m && !dupMove(q);
+    const first = pool.findIndex(ok);
+    if (first < 0) return first;
+    const i = pool.findIndex((q) => ok(q) && inGroup(q) === inGroup(pool[first]) && !order.some((o) => o.topic === q.topic));
+    return i >= 0 ? i : first;
+  };
   for (let round = 0; round < 4 && pool.length; round++)
-    for (const m of g.members) { const i = pool.findIndex((q) => contributor(q) === m && !order.some((o) => o.ref!.seq === q.ref!.seq && o.ref!.game === q.ref!.game)); if (i >= 0) order.push(...pool.splice(i, 1)); }
+    for (const m of g.members) { const i = pick(m); if (i >= 0) order.push(...pool.splice(i, 1)); }
   for (const q of pool) if (!order.some((o) => o.ref!.seq === q.ref!.seq && o.ref!.game === q.ref!.game)) order.push(q);
   const out: PracticeMoment[] = [];
   for (const q of order) {

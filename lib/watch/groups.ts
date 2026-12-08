@@ -3,7 +3,7 @@
  * public questions they asked or explicitly +1'd ("I have the same question"). Repeating a topic adds nothing.
  * Private Coach conversations are never used. Similarity = Jaccard overlap of topic sets.
  */
-import type { Discussion, Group, Topic } from "./types";
+import type { Discussion, Group, Question, Topic } from "./types";
 
 export function interestProfiles(d: Discussion): Record<string, Topic[]> {
   const sets: Record<string, Set<Topic>> = {};
@@ -13,7 +13,21 @@ export function interestProfiles(d: Discussion): Record<string, Topic[]> {
   }
   return Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, [...v].sort()]));
 }
-export const jaccard = (a: Topic[], b: Topic[]) => {
+/**
+ * The distinct learning topics of ONE viewer's real participation (asked, +1'd or replied — the same evidence as
+ * interestProfiles), each with the actual questions behind it. A question counts once however many +1s it has, so
+ * +1s never create extra topics. Most-asked topic first; "general" (couldn't be classified) always last.
+ */
+export function topicsOf(d: Discussion, me: string): { topic: Topic; questions: Question[] }[] {
+  const by = new Map<Topic, Question[]>();
+  for (const q of d.questions) {
+    if (!q.same.includes(me) && !q.replies.some((r) => r.author === me)) continue;
+    (by.get(q.topic) || by.set(q.topic, []).get(q.topic)!).push(q);
+  }
+  return [...by.entries()].map(([topic, questions]) => ({ topic, questions: questions.sort((a, b) => a.ts - b.ts) }))
+    .sort((a, b) => Number(a.topic === "general") - Number(b.topic === "general") || b.questions.length - a.questions.length || a.questions[0].ts - b.questions[0].ts);
+}
+export const jaccard =(a: Topic[], b: Topic[]) => {
   const A = new Set(a), B = new Set(b);
   const inter = [...A].filter((x) => B.has(x)).length;
   const uni = new Set([...A, ...B]).size;
